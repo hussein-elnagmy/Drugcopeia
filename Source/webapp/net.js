@@ -315,6 +315,8 @@
             throw PrivacyBlockedError('download-http-' + response.status);
           }
           if (response.status === 416 && start > 0) {
+            /* r206: 416 only means finished when the bytes we hold match the size we expected */
+            if (opts && opts.expectedSize && received !== opts.expectedSize) throw PrivacyBlockedError('download-incomplete');
             return { done: true, bytes: received };
           }
           if (!response.body || typeof response.body.getReader !== 'function') {
@@ -455,11 +457,12 @@
     } catch (_) {}
     if (root.fetch !== guard) return false;
     root.__dawayaFetchGuard = true;
+    root.__dawayaFetchGuardFn = guard;
     return true;
   }
 
   function guardInstalled() {
-    return root.__dawayaFetchGuard === true && root.fetch !== undefined && typeof root.fetch === 'function';
+    return root.__dawayaFetchGuard === true && typeof root.fetch === 'function' && root.fetch === root.__dawayaFetchGuardFn;
   }
 
   installGuard();

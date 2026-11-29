@@ -30,6 +30,8 @@
   const TAKEN_KEY = 'dawaya-reminder-taken-v1';
   const MAX_REMINDERS = 20;
 
+  const ANDROID_NATIVE_METHODS = new Set(['syncReminders', 'setOfflineMode', 'startVoiceSearch', 'stopVoiceSearch', 'presentWebPage', 'presentInAppBrowser', 'secureAvailable', 'secureRead', 'secureWrite', 'secureClear', 'secureClearAll']);
+
   function plugin() {
     try {
       return cap.Plugins && cap.Plugins[PLUGIN_NAME] ? cap.Plugins[PLUGIN_NAME] : null;
@@ -52,7 +54,14 @@
     const target = plugin();
     if (target && typeof target[method] === 'function') return true;
     if (headerSupports(method)) return true;
-    return typeof cap.nativePromise === 'function';
+    /* r206: a native method registered late is still reachable through
+       nativePromise, but only claim it where we know the plugin has it.
+       The Android plugin has no speak, share, saveFile or openMail, so a
+       blanket "true" made exports and read-aloud do nothing without a word. */
+    if (typeof cap.nativePromise !== 'function') return false;
+    let platform = '';
+    try { platform = typeof cap.getPlatform === 'function' ? cap.getPlatform() : ''; } catch (_) {}
+    return platform === 'android' ? ANDROID_NATIVE_METHODS.has(method) : true;
   }
 
   function call(method, options) {

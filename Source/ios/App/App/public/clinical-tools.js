@@ -960,7 +960,37 @@
     }
   ];
 
+  /* r206: one pure function holds the dose maths, so the screen and the tests
+     use the same code. A shown per-dose figure never exceeds what the daily
+     maximum allows over the usual number of doses. */
+  function computeDose(medicine, weight) {
+    const dosesPerDay = medicine.dosesPerDay || medicine.maxDoses || 1;
+    let perDose = null, daily = null, phases = [];
+    let plannedDaily = null, dailyCap = null;
+    if (medicine.type === 'perDose') {
+      plannedDaily = weight * medicine.perDose[1] * dosesPerDay;
+      dailyCap = Math.min(weight * medicine.maxDailyPerKg, medicine.maxDaily);
+      const lowCap = Math.min(medicine.maxPerDose, dailyCap / dosesPerDay);
+      perDose = [Math.min(weight * medicine.perDose[0], lowCap), Math.min(weight * medicine.perDose[1], lowCap)];
+      daily = { max: Math.min(dailyCap, perDose[1] * dosesPerDay) };
+    } else if (medicine.type === 'perDay') {
+      const rawLow = weight * medicine.perDay[0], rawHigh = weight * medicine.perDay[1];
+      plannedDaily = rawHigh;
+      dailyCap = Math.min(medicine.maxDaily, medicine.maxPerDose * dosesPerDay);
+      const pLow = Math.min(rawLow / dosesPerDay, medicine.maxPerDose, medicine.maxDaily / dosesPerDay);
+      const pHigh = Math.min(rawHigh / dosesPerDay, medicine.maxPerDose, medicine.maxDaily / dosesPerDay);
+      perDose = [pLow, pHigh];
+      daily = { low: Math.min(rawLow, pLow * dosesPerDay), high: Math.min(rawHigh, pHigh * dosesPerDay) };
+    } else if (medicine.type === 'phases') {
+      phases = medicine.phases.map(phase => ({ phase, mg: Math.min(weight * phase.mgPerKg, phase.maxMg), capped: weight * phase.mgPerKg > phase.maxMg }));
+      plannedDaily = Math.max(...medicine.phases.map(phase => weight * phase.mgPerKg));
+      dailyCap = Math.max(...medicine.phases.map(phase => phase.maxMg));
+    }
+    return { dosesPerDay, perDose, daily, phases, plannedDaily, dailyCap, dailyCapped: plannedDaily > dailyCap };
+  }
+
   window.DAWAYA_CLINICAL = {
+    computeDose,
     doseMedicines,
     interactionGroups,
     interactionAgents,

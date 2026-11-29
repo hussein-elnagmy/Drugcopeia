@@ -55,6 +55,7 @@ jobs:
             echo "ERROR: ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD secrets are missing — refusing to ship a debug APK as a release." >&2
             exit 1
           fi
+          trap 'rm -f release.p12 keystore.properties' EXIT
           printf '%s' "$KS_B64" | base64 -d > release.p12
           {
             echo "storeFile=release.p12"

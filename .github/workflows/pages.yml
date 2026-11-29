@@ -23,6 +23,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare web app
         run: touch Source/www/.nojekyll
+      - name: The shipped web copies must match the REVISION and the source
+        run: node Source/scripts/sync-all.mjs --check
       - name: Every service worker shell file must be in the artifact
         run: node Source/scripts/check-shell-urls.mjs Source/www
       - uses: actions/configure-pages@v5

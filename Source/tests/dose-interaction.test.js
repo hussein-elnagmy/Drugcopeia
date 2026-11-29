@@ -33,25 +33,12 @@ const { doseMedicines, interactions } = win.DAWAYA_CLINICAL;
 assert(Array.isArray(doseMedicines) && doseMedicines.length === 5, '5 dose medicines');
 assert(Array.isArray(interactions) && interactions.length >= 40, 'interaction table present');
 
-/* Mirror of calculateDose's cap logic in app.js (same formulas, same data). */
+/* r206: the tests call the app's own computeDose, not a copy of its maths. */
+const { computeDose } = win.DAWAYA_CLINICAL;
+assert(typeof computeDose === 'function', 'computeDose is exported');
 function capCheck(med, weight) {
-  const dosesPerDay = med.dosesPerDay || med.maxDoses || 1;
-  if (med.type === 'perDose') {
-    return {
-      planned: weight * med.perDose[1] * dosesPerDay,
-      cap: Math.min(weight * med.maxDailyPerKg, med.maxDaily),
-    };
-  }
-  if (med.type === 'perDay') {
-    return { planned: weight * med.perDay[1], cap: med.maxDaily };
-  }
-  if (med.type === 'phases') {
-    return {
-      planned: Math.max(...med.phases.map(p => weight * p.mgPerKg)),
-      cap: Math.max(...med.phases.map(p => p.maxMg)),
-    };
-  }
-  throw new Error('unknown type ' + med.type);
+  const r = computeDose(med, weight);
+  return { planned: r.plannedDaily, cap: r.dailyCap, r };
 }
 
 check('paracetamol daily cap bites at high weight (30 kg: planned 2250, cap 2250)', () => {
@@ -80,11 +67,11 @@ check('ibuprofen 400 mg x 4/day would exceed 1200 mg cap: planned 1600 > cap 120
   assert.strictEqual(cap, 1200);
   assert.ok(planned > cap, 'cap must bite here');
 });
-check('amoxicillin perDay cap: 40 kg planned 1800, cap 4000 (no cap bite)', () => {
+check('amoxicillin perDay cap: 40 kg planned 1800, effective cap 2000: 1000 mg x 2 doses (no cap bite)', () => {
   const med = doseMedicines.find(m => m.id === 'amoxicillin');
   const { planned, cap } = capCheck(med, 40);
   assert.strictEqual(planned, 1800);
-  assert.strictEqual(cap, 4000);
+  assert.strictEqual(cap, 2000);
   assert.ok(planned <= cap);
 });
 check('azithromycin phases cap: 50 kg day 1 planned 500, cap 500', () => {
@@ -182,4 +169,33 @@ check('new strings exist in app.js (en + ar)', () => {
   assert.ok(app.includes('data-dose-conc'), 'concentration presets wired');
 });
 
+check('r206: ibuprofen 40 kg never shows a per-dose figure whose daily total passes 1200', () => {
+  const med = doseMedicines.find(m => m.id === 'ibuprofen');
+  const { r } = capCheck(med, 40);
+  assert(r.dailyCapped, 'over-cap case flags the warning');
+  assert(r.perDose[1] * r.dosesPerDay <= 1200 + 1e-9, 'per-dose x doses within cap');
+  assert.strictEqual(r.daily.max, 1200);
+});
+check('r206: every medicine, every weight 2-50 kg: shown doses never exceed the caps', () => {
+  for (const med of doseMedicines) {
+    for (let w = 2; w <= 50; w += 0.5) {
+      const r = computeDose(med, w);
+      if (med.type === 'perDose') {
+        assert(r.perDose[1] <= med.maxPerDose + 1e-9, med.id + ' per-dose cap at ' + w);
+        assert(r.perDose[1] * r.dosesPerDay <= r.dailyCap + 1e-9, med.id + ' daily cap at ' + w);
+      } else if (med.type === 'perDay') {
+        assert(r.daily.high <= med.maxDaily + 1e-9, med.id + ' daily max at ' + w);
+        assert(r.perDose[1] <= med.maxPerDose + 1e-9, med.id + ' per-dose max at ' + w);
+      } else {
+        r.phases.forEach(p => assert(p.mg <= p.phase.maxMg + 1e-9, med.id + ' phase cap at ' + w));
+      }
+    }
+  }
+});
+check('r206: app.js requires age and refuses below the minimum age', () => {
+  const src = fs.readFileSync(path.join(webapp, 'app.js'), 'utf8');
+  assert(src.includes("doseError(t('doseAgeRequired'),ageInput)"), 'age required');
+  assert(/ageMonths<medicine\.minAgeMonths\)\{\s*doseError\(tf\('doseBelowMinAge'/.test(src), 'hard stop below minimum age');
+  assert(src.includes('doseBelowMinAge:') && src.split('doseBelowMinAge:').length === 3, 'en and ar messages');
+});
 console.log(`\nDose/interaction suite: ${passed} checks passed.`);

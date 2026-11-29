@@ -180,7 +180,7 @@
       clinicalPickerBadgeNoIngredient:'No ingredient listed',
       clinicalPickerDoseSub:'Weight-based pediatric reference',
       doseWeightLabel:'Child’s weight (kg)',
-      doseAgeLabel:'Age (optional)',
+      doseAgeLabel:'Age (required)',
       doseAgeUnitLabel:'Age unit',
       doseYears:'Years',
       doseMonths:'Months',
@@ -193,7 +193,9 @@
       
       doseDisclaimer:'Fever, dehydration, kidney or liver disease, allergy, pregnancy or other medicines need an individual assessment. Ask a clinician before changing a prescribed dose.',
       doseInvalidWeight:'Enter a weight between 2 and 50 kg.',
-      doseInvalidAge:'Enter a valid age, or leave the age field empty.',
+      doseInvalidAge:'Enter a valid age.',
+      doseAgeRequired:'Enter the child\'s age. The dose depends on it.',
+      doseBelowMinAge:'No dose is shown: {name} is not covered by this calculator below {min} months of age. Ask a doctor or pharmacist.',
       doseInvalidAgeMax:'This calculator is for children under 18 years. Confirm the dose with a clinician.',
       doseInvalidConcentration:'Enter a concentration between 1 and 1000 mg per 5 mL, or leave it empty.',
       doseNoResult:'Choose a medicine and enter a weight to calculate a reference range.',
@@ -329,7 +331,7 @@
       clinicalPickerBadgeNoIngredient:'المادة غير مسجلة',
       clinicalPickerDoseSub:'مرجع جرعة أطفال حسب الوزن',
       doseWeightLabel:'وزن الطفل (كجم)',
-      doseAgeLabel:'العمر (اختياري)',
+      doseAgeLabel:'العمر (مطلوب)',
       doseAgeUnitLabel:'وحدة العمر',
       doseYears:'سنوات',
       doseMonths:'أشهر',
@@ -342,7 +344,9 @@
       
       doseDisclaimer:'الحُمّى أو الجفاف أو مرض الكلى أو الكبد أو الحساسية أو الحمل أو أدوية أخرى تحتاج تقييمًا فرديًا. استشر الطبيب قبل تغيير جرعة موصوفة.',
       doseInvalidWeight:'أدخل وزنًا بين 2 و50 كجم.',
-      doseInvalidAge:'أدخل عمرًا صحيحًا أو اترك خانة العمر فارغة.',
+      doseInvalidAge:'أدخل عمرًا صحيحًا.',
+      doseAgeRequired:'أدخل عمر الطفل. الجرعة تعتمد عليه.',
+      doseBelowMinAge:'لا تُعرض جرعة: {name} غير مشمول بهذه الحاسبة تحت عمر {min} شهرًا. استشر الطبيب أو الصيدلي.',
       doseInvalidAgeMax:'الحاسبة مخصصة للأطفال دون 18 عامًا. تحقق من الجرعة مع مختص.',
       doseInvalidConcentration:'أدخل تركيزًا بين 1 و1000 مجم لكل 5 مل، أو اتركه فارغًا.',
       doseNoResult:'اختر دواءً وأدخل الوزن لحساب نطاق مرجعي.',
@@ -1957,6 +1961,8 @@ const CONDITION_SUBGROUPS={
   function updateDatabaseStatus(){
     if(loadFailed||!drugs.length)return;
     setStatus(`${drugs.length.toLocaleString(language==='ar'?'ar-EG':'en-US')} ${t('indexed')}`,'ready');
+    /* r206: the footer stamp was only filled by applyLanguage(), which runs before the data loads */
+    {const stamp=$('#datasetStamp');if(stamp)stamp.textContent=tf('datasetStamp',{count:drugs.length.toLocaleString(language==='ar'?'ar-EG':'en-US')})}
     $('#dbCount').textContent=usingBundledData?t('builtInDataset'):t('updatedDataset');
   }
   function applyCustomDrugs(){
@@ -3870,11 +3876,15 @@ const CONDITION_SUBGROUPS={
     if(!weightInput.value.trim()||!Number.isFinite(weight)||weight<2||weight>50){doseError(t('doseInvalidWeight'),weightInput);return}
     const ageRaw=ageInput.value.trim();
     let age=null,ageMonths=null;
-    if(ageRaw){
-      age=Number(ageRaw);
-      if(!Number.isFinite(age)||age<0){doseError(t('doseInvalidAge'),ageInput);return}
-      ageMonths=ageUnitInput.value==='months'?age:age*12;
-      if(ageMonths>=216){doseError(t('doseInvalidAgeMax'),ageInput);return}
+    /* r206: age is required, and a child below the medicine's minimum age
+       gets no number at all (it used to get a dose plus a small warning). */
+    if(!ageRaw){doseError(t('doseAgeRequired'),ageInput);return}
+    age=Number(ageRaw);
+    if(!Number.isFinite(age)||age<0){doseError(t('doseInvalidAge'),ageInput);return}
+    ageMonths=ageUnitInput.value==='months'?age:age*12;
+    if(ageMonths>=216){doseError(t('doseInvalidAgeMax'),ageInput);return}
+    if(Number.isFinite(medicine.minAgeMonths)&&ageMonths<medicine.minAgeMonths){
+      doseError(tf('doseBelowMinAge',{name:clinicalLocale(medicine),min:clinicalNumber(medicine.minAgeMonths)}),ageInput);return;
     }
     const concentrationRaw=concentrationInput.value.trim();
     let concentration=null;
@@ -3882,36 +3892,11 @@ const CONDITION_SUBGROUPS={
       concentration=Number(concentrationRaw);
       if(!Number.isFinite(concentration)||concentration<1||concentration>1000){doseError(t('doseInvalidConcentration'),concentrationInput);return}
     }
-    const dosesPerDay=medicine.dosesPerDay||medicine.maxDoses||1;
-    let perDose=null,daily=null,phases=[];
-    /* r204: detect when the uncapped daily total would exceed the daily
-       maximum, so the result can say so instead of silently capping it.
-       Dose numbers themselves are unchanged. */
-    let dailyCap=null,plannedDaily=null,dailyCapped=false;
-    if(medicine.type==='perDose'&&medicine.maxDailyPerKg&&medicine.maxDaily){
-      plannedDaily=weight*medicine.perDose[1]*dosesPerDay;
-      dailyCap=Math.min(weight*medicine.maxDailyPerKg,medicine.maxDaily);
-      dailyCapped=plannedDaily>dailyCap;
-    }else if(medicine.type==='perDay'&&medicine.maxDaily){
-      plannedDaily=weight*medicine.perDay[1];
-      dailyCap=medicine.maxDaily;
-      dailyCapped=plannedDaily>dailyCap;
-    }else if(medicine.type==='phases'){
-      plannedDaily=Math.max(...medicine.phases.map(phase=>weight*phase.mgPerKg));
-      dailyCap=Math.max(...medicine.phases.map(phase=>phase.maxMg));
-      dailyCapped=plannedDaily>dailyCap;
-    }
-    if(medicine.type==='perDose'){
-      perDose=[Math.min(weight*medicine.perDose[0],medicine.maxPerDose),Math.min(weight*medicine.perDose[1],medicine.maxPerDose)];
-      daily={max:Math.min(weight*medicine.maxDailyPerKg,medicine.maxDaily,perDose[1]*dosesPerDay)};
-    }else if(medicine.type==='perDay'){
-      const rawLow=weight*medicine.perDay[0],rawHigh=weight*medicine.perDay[1];
-      const perDoseLow=Math.min(rawLow/dosesPerDay,medicine.maxPerDose),perDoseHigh=Math.min(rawHigh/dosesPerDay,medicine.maxPerDose);
-      perDose=[perDoseLow,perDoseHigh];
-      daily={low:Math.min(rawLow,perDoseLow*dosesPerDay,medicine.maxDaily),high:Math.min(rawHigh,perDoseHigh*dosesPerDay,medicine.maxDaily)};
-    }else if(medicine.type==='phases'){
-      phases=medicine.phases.map(phase=>({label:clinicalLocale(phase),mg:Math.min(weight*phase.mgPerKg,phase.maxMg)}));
-    }
+    const calc=window.DAWAYA_CLINICAL.computeDose(medicine,weight);
+    const dosesPerDay=calc.dosesPerDay;
+    const perDose=calc.perDose,daily=calc.daily;
+    const phases=calc.phases.map(item=>({label:clinicalLocale(item.phase),mg:item.mg}));
+    const plannedDaily=calc.plannedDaily,dailyCap=calc.dailyCap,dailyCapped=calc.dailyCapped;
     const factor=concentration?5/concentration:0;
     const metrics=[];
     if(perDose)metrics.push(doseMetric(t('dosePerDose'),`${doseNumber(perDose[0])}–${doseNumber(perDose[1])}`,t('doseMg'),concentration?tf('doseVolume',{low:volumeNumber(perDose[0]*factor),high:volumeNumber(perDose[1]*factor)}):''));
@@ -5641,6 +5626,10 @@ const CONDITION_SUBGROUPS={
     if(langParam==='ar'||langParam==='en'){language=langParam;try{localStorage.setItem('dawaya-language',langParam)}catch(_){}}
     const themeParam=params.get('theme');
     if(themeParam==='dark'||themeParam==='light'){themePreference=themeParam;try{core?.theme?.setPreference(themeParam)}catch(_){}}
+    {const shortcut=params.get('page');
+     if(shortcut==='medicines'||shortcut==='reminders'||shortcut==='interactions'){
+       window.addEventListener('DOMContentLoaded',()=>{try{switchPage(shortcut,shortcut==='medicines'?'home':shortcut)}catch(_){}});
+     }}
     if(params.get('page')==='pregnancy'){
       const q=params.get('pregq')||params.get('q')||'';
       const pick=params.get('pregpick');
