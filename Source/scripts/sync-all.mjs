@@ -9,6 +9,7 @@
  *   npm run sync:all          stamp + copy + check
  *   npm run check:revision    check only
  */
+import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, rm, writeFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,8 +35,43 @@ async function stamp(dir) {
   await writeFile(swPath, sw);
 }
 
-async function check() {
+async function listFiles(dir, base = dir) {
+  const out = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (!skip(full)) continue;
+    if (entry.isDirectory()) out.push(...await listFiles(full, base));
+    else out.push(path.relative(base, full));
+  }
+  return out.sort();
+}
+const sha = async file => createHash('sha256').update(await readFile(file)).digest('hex');
+
+/* r207: compare file contents, not only revision numbers, so a hand edit to one copy cannot pass the check. */
+async function contentProblems() {
   const problems = [];
+  const www = copies[1];
+  const wwwFiles = await listFiles(www);
+  for (const dest of copies.slice(2)) {
+    const rel = path.relative(root, dest);
+    const files = await listFiles(dest);
+    if (files.join('\n') !== wwwFiles.join('\n')) { problems.push(`${rel}: file list differs from www`); continue; }
+    for (const f of files) if (await sha(path.join(dest, f)) !== await sha(path.join(www, f))) problems.push(`${rel}: ${f} differs from www`);
+  }
+  for (const f of await listFiles(copies[0])) {
+    if (f === 'index.html') continue;
+    try { if (await sha(path.join(copies[0], f)) !== await sha(path.join(www, f))) problems.push(`www: ${f} differs from webapp`); }
+    catch { problems.push(`www: ${f} missing (present in webapp)`); }
+  }
+  try { if (await sha(path.join(root, 'native', 'ios-shell.js')) !== await sha(path.join(www, 'ios-shell.js'))) problems.push('www: ios-shell.js differs from native/ios-shell.js'); }
+  catch { problems.push('www: ios-shell.js missing'); }
+  const strip = h => h.replace(/<script src="ios-shell\.js\?v=\d+"><\/script>\n?\s*/, '');
+  if (strip(await readFile(path.join(www, 'index.html'), 'utf8')) !== await readFile(path.join(copies[0], 'index.html'), 'utf8')) problems.push('www: index.html differs from webapp (beyond the ios-shell tag)');
+  return problems;
+}
+
+async function check() {
+  const problems = await contentProblems();
   for (const dir of copies) {
     const rel = path.relative(root, dir);
     try {

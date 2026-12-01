@@ -1,0 +1,21 @@
+title = "Drugcopeia gitleaks config"
+
+[extend]
+useDefault = true
+
+# r207: reviewed false positives. The generic-api-key rule fires on storage key
+# names such as "dawaya-reminders-v1" and on drug monograph text; none of these
+# are credentials. Real secrets are never allowlisted by path.
+[[rules]]
+id = "generic-api-key"
+description = "generic-api-key (override with reviewed allowlist)"
+regex = '''(?i)[\w.-]{0,50}?(?:access|auth|(?-i:[Aa]pi|API)|credential|creds|key|passw(?:or)?d|secret|token)(?:[ \t\w.-]{0,20})[\s'"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\s=]{0,5}([\w.=-]{10,150}|[a-z0-9][a-z0-9+/]{11,}={0,3})(?:[\x60'"\s;]|\\[nr]|$)'''
+entropy = 3.5
+keywords = ["access","auth","api","credential","creds","key","passw","secret","token"]
+[[rules.allowlists]]
+paths = [
+  '''Source/tools/monographs/cache/''',
+  '''(^|/)secure-history\.js$''',
+  '''(^|/)ios-shell\.js$''',
+  '''Source/macos/main\.swift$''',
+]

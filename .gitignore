@@ -4,3 +4,14 @@ build/
 DerivedData/
 dist/
 local.properties
+
+# generated / machine-local (r207)
+Source/tools/monographs/cache/
+Source/tools/ai/out/knowledge.sqlite
+Source/tools/ai/out/fts-check.json
+*.sqlite
+.env
+*.jks
+*.keystore
+__pycache__/
+*.pyc

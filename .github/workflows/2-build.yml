@@ -2,10 +2,25 @@ name: build-native
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Create the GitHub release r<REVISION> after a green build (explicit per-release approval)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-native-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   android-apk:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -15,10 +30,10 @@ jobs:
           java-version: '21'
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '20'
+          node-version: '22'
       - name: Install web dependencies
         working-directory: Source
-        run: npm ci --no-audit --no-fund
+        run: npm ci --no-fund
       - name: Build llama-server from pinned llama.cpp source
         working-directory: Source/android
         run: |
@@ -68,7 +83,9 @@ jobs:
           echo "APK_KIND=release" >> "$GITHUB_ENV"
       - name: Verify APK signature
         run: |
-          APK=$(ls Source/android/app/build/outputs/apk/*/*.apk | head -1)
+          set -euo pipefail
+          APK=Source/android/app/build/outputs/apk/release/app-release.apk
+          test -f "$APK" || { echo "Expected $APK not found:"; find Source/android/app/build/outputs/apk -name '*.apk'; exit 1; }
           echo "APK: $APK ($APK_KIND)"
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --verbose --print-certs "$APK" | tee /tmp/apksig.txt
@@ -78,15 +95,17 @@ jobs:
           fi
       - name: Verify AI runtime inside APK
         run: |
-          APK=$(ls Source/android/app/build/outputs/apk/*/*.apk | head -1)
+          set -euo pipefail
+          APK=Source/android/app/build/outputs/apk/release/app-release.apk
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/lib(llamaserver|omp)\.so'
           echo 'APK bundles libllamaserver.so (llama.cpp b11985, built from pinned source in CI) and libomp.so: on-device assistant runtime included.' >> $GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Dawaya-android-apk
-          path: Source/android/app/build/outputs/apk/**/*.apk
+          path: Source/android/app/build/outputs/apk/release/*.apk
 
   windows-exe:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -95,7 +114,7 @@ jobs:
         run: node scripts/verify-project.mjs
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.23'
+          go-version-file: Source/windows/go.mod
       - name: Fetch llama.cpp b11985 Windows runtime (official release, hash-checked)
         run: |
           mkdir -p /tmp/llama-runtime
@@ -117,6 +136,7 @@ jobs:
           path: Source/windows/dist/*.exe
 
   macos-dmg:
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -136,15 +156,21 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-      - name: Assistant suite (176 cases)
+      - name: Assistant suite
         working-directory: Source
         run: node tests/ai/run-tests.js
-      - name: Dose and interaction suite (14 checks)
+      - name: Dose and interaction suite
         working-directory: Source
         run: node tests/dose-interaction.test.js
       - name: Privacy gate
         working-directory: Source
         run: python3 scripts/privacy-check.py
+      - name: Dependency audit (production dependencies, high and above)
+        working-directory: Source
+        run: npm ci --no-fund && npm audit --omit=dev --audit-level=high
+      - name: Service worker shell files exist
+        working-directory: Source
+        run: node scripts/check-shell-urls.mjs www
       - name: All web copies agree on the revision
         working-directory: Source
         run: node scripts/sync-all.mjs --check
@@ -164,6 +190,7 @@ jobs:
           echo 'Web assistant runtime: wllama 4.0.0 vendored and hash-verified; suite and privacy gate green.' >> $GITHUB_STEP_SUMMARY
 
   ios-unsigned:
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -185,8 +212,23 @@ jobs:
           name: Dawaya-ios-simulator-unsigned
           path: Source/ios/App/Dawaya-ios-unsigned.zip
 
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks (pinned release, hash-checked)
+        run: |
+          set -euo pipefail
+          curl -sfL -o /tmp/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tgz' | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          /tmp/gitleaks detect --source . --redact --no-banner --exit-code 1
+
   release:
-    needs: [android-apk, windows-exe, macos-dmg, ios-unsigned, web-assistant-check]
+    if: github.event_name == 'workflow_dispatch' && inputs.create_release
+    needs: [secret-scan, android-apk, windows-exe, macos-dmg, ios-unsigned, web-assistant-check]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -224,4 +266,4 @@ jobs:
           fi
           gh release create "r${R}" release/* \
             --title "Drugcopeia r${R}" \
-            --notes "Full app, all platforms, revision r${R}. android.apk for Android, windows.exe for Windows, macos.dmg for macOS, ios-unsigned.zip is the unsigned iOS build (sign and install locally with Xcode), source-web.zip is the full source including the web/PWA version."
+            --notes "Full app, all platforms, revision r${R}. Unsigned builds: the Windows exe and macOS dmg are not code-signed (expect SmartScreen/Gatekeeper warnings) and the iOS zip is unsigned. android.apk for Android, windows.exe for Windows, macos.dmg for macOS, ios-unsigned.zip is the unsigned iOS build (sign and install locally with Xcode), source-web.zip is the full source including the web/PWA version."

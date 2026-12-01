@@ -1,11 +1,8 @@
 name: pages
+# r207: deploys are manual-only. Pushing code never publishes the live web app;
+# a release/deploy needs an explicit workflow_dispatch run.
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - '.github/workflows/pages.yml'
-      - 'Source/www/**'
-      - 'Source/scripts/check-shell-urls.mjs'
 permissions:
   contents: read
   pages: write
@@ -20,20 +17,18 @@ jobs:
       name: github-pages
       url: ${{ steps.d.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Prepare web app
         run: touch Source/www/.nojekyll
       - name: The shipped web copies must match the REVISION and the source
         run: node Source/scripts/sync-all.mjs --check
       - name: Every service worker shell file must be in the artifact
         run: node Source/scripts/check-shell-urls.mjs Source/www
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: Source/www
-      - name: Wait for the artifact to be listed
-        run: sleep 45
       - id: d
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
       - name: Every service worker shell URL must return 200 on Pages
         run: node Source/scripts/check-shell-urls.mjs "${{ steps.d.outputs.page_url }}"
