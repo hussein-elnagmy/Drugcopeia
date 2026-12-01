@@ -112,7 +112,7 @@ jobs:
       - name: iOS project checks
         working-directory: Source
         run: node scripts/verify-project.mjs
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: Source/windows/go.mod
       - name: Fetch llama.cpp b11985 Windows runtime (official release, hash-checked)
@@ -174,7 +174,7 @@ jobs:
       - name: All web copies agree on the revision
         working-directory: Source
         run: node scripts/sync-all.mjs --check
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: Source/windows/go.mod
       - name: Windows helper origin guard
