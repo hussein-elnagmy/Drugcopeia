@@ -468,13 +468,58 @@
   }
 
   function createReminderStore() {
-    let items = (storage.json(KEYS.reminders, []) || []).map(normalizeReminder).filter(Boolean);
-    let taken = pruneTaken(storage.json(KEYS.reminderTaken, {}) || {});
+    /* r207: reminders and the taken log live in the encrypted privacy store
+       (native keystore on the shells, WebCrypto envelope on web). The store
+       stays synchronous for its callers: hydrate() loads and migrates any
+       plaintext copy, then every save writes encrypted only. Without the
+       privacy module (unit tests, very old shells) it keeps the legacy
+       plaintext behavior. */
+    const privacy = () => (global.DawayaPrivacy && typeof global.DawayaPrivacy.read === 'function' && typeof global.DawayaPrivacy.write === 'function') ? global.DawayaPrivacy : null;
+    let items = [], taken = {}, hydrated = false, hydratePromise = null;
+    if (!privacy()) {
+      items = (storage.json(KEYS.reminders, []) || []).map(normalizeReminder).filter(Boolean);
+      taken = pruneTaken(storage.json(KEYS.reminderTaken, {}) || {});
+      hydrated = true;
+    }
     const subscribers = new Set();
     const notify = () => subscribers.forEach(listener => listener(items));
     const save = () => {
-      storage.set(KEYS.reminders, JSON.stringify(items));
-      storage.set(KEYS.reminderTaken, JSON.stringify(taken));
+      const dp = privacy();
+      if (hydrated && dp) {
+        dp.write(KEYS.reminders, items).catch(() => {});
+        dp.write(KEYS.reminderTaken, taken).catch(() => {});
+      } else {
+        storage.set(KEYS.reminders, JSON.stringify(items));
+        storage.set(KEYS.reminderTaken, JSON.stringify(taken));
+      }
+    };
+    const hydrate = () => {
+      if (hydratePromise) return hydratePromise;
+      const dp = privacy();
+      if (!dp) { hydratePromise = Promise.resolve(false); return hydratePromise; }
+      hydratePromise = Promise.all([
+        dp.read(KEYS.reminders).catch(() => null),
+        dp.read(KEYS.reminderTaken).catch(() => null)
+      ]).then(([secureItems, secureTaken]) => {
+        /* Native keystore backends do not migrate plaintext themselves: if the
+           secure store is empty but a plaintext copy exists, move it now. */
+        if (secureItems === null && secureTaken === null) {
+          const legacyItems = storage.json(KEYS.reminders, null);
+          const legacyTaken = storage.json(KEYS.reminderTaken, null);
+          if (legacyItems !== null || legacyTaken !== null) {
+            dp.write(KEYS.reminders, Array.isArray(legacyItems) ? legacyItems : []).catch(() => {});
+            dp.write(KEYS.reminderTaken, legacyTaken && typeof legacyTaken === 'object' ? legacyTaken : {}).catch(() => {});
+            secureItems = legacyItems; secureTaken = legacyTaken;
+            storage.remove(KEYS.reminders); storage.remove(KEYS.reminderTaken);
+          }
+        }
+        items = (Array.isArray(secureItems) ? secureItems : []).map(normalizeReminder).filter(Boolean);
+        taken = pruneTaken(secureTaken && typeof secureTaken === 'object' && secureTaken ? secureTaken : {});
+        hydrated = true;
+        notify();
+        return true;
+      });
+      return hydratePromise;
     };
 
     return {
@@ -496,10 +541,9 @@
         notify();
         return true;
       },
-      /* r204: delete-all. Reminder names/doses are still stored as plain
-         JSON in localStorage (same as before); at-rest encryption was not
-         added because the native shells read the same keys and a key
-         migration would risk losing existing reminders. */
+      /* r204: delete-all. r207: names/doses live in the encrypted privacy
+         store; the native shells read them through the in-memory bridge in
+         app.js, and hydrate() migrates any plaintext copy on first run. */
       clearAll() {
         if (!items.length && !Object.keys(taken).length) return false;
         items = [];
@@ -534,7 +578,8 @@
       subscribe(listener) {
         subscribers.add(listener);
         return () => subscribers.delete(listener);
-      }
+      },
+      hydrate
     };
   }
 

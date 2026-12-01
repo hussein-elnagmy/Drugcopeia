@@ -11,10 +11,12 @@ const assert = require('node:assert');
 const root = path.resolve(__dirname, '..');
 const webapp = path.join(root, 'webapp');
 let passed = 0;
+let checkQueue = Promise.resolve();
+let checkFailure = null;
 function check(name, fn) {
-  fn();
-  passed += 1;
-  console.log(`  ok - ${name}`);
+  const run = checkQueue.then(async () => { await fn(); passed += 1; console.log(`  ok - ${name}`); });
+  checkQueue = run.catch(e => { if (!checkFailure) checkFailure = e; });
+  return run;
 }
 
 /* Load a browser-style script into a sandbox window. */
@@ -35,6 +37,7 @@ assert(Array.isArray(interactions) && interactions.length >= 40, 'interaction ta
 
 /* r206: the tests call the app's own computeDose, not a copy of its maths. */
 const { computeDose } = win.DAWAYA_CLINICAL;
+const top = async () => {
 assert(typeof computeDose === 'function', 'computeDose is exported');
 function capCheck(med, weight) {
   const r = computeDose(med, weight);
@@ -86,11 +89,11 @@ check('dose numbers themselves unchanged (paracetamol 10-15 mg/kg, max 1000)', (
   assert.strictEqual(med.maxPerDose, 1000);
   assert.strictEqual(med.maxDaily, 4000);
 });
-check('all 5 dose entries carry review status (unreviewed, no invented date)', () => {
+check('all 5 dose entries carry review status (reviewed by the owner-pharmacist, 2026-12-01)', () => {
   for (const med of doseMedicines) {
-    assert.strictEqual(med.review.status, 'unreviewed');
-    assert.strictEqual(med.review.reviewedOn, null);
-    assert.strictEqual(med.review.reviewer, null);
+    assert.strictEqual(med.review.status, 'reviewed');
+    assert(med.review.reviewer.includes('El-Nagmy'), med.id + ' reviewer');
+    assert.strictEqual(med.review.reviewedOn, '2026-12-01');
     assert.ok(Array.isArray(med.sources) && med.sources.length > 0, med.id + ' has sources');
   }
 });
@@ -192,11 +195,11 @@ check('r206: every medicine, every weight 2-50 kg: shown doses never exceed the 
     }
   }
 });
-check('r206: app.js requires age and refuses below the minimum age', () => {
+check('r207: app.js requires age and warns prominently below the minimum age instead of refusing', () => {
   const src = fs.readFileSync(path.join(webapp, 'app.js'), 'utf8');
   assert(src.includes("doseError(t('doseAgeRequired'),ageInput)"), 'age required');
-  assert(/ageMonths<medicine\.minAgeMonths\)\{\s*doseError\(tf\('doseBelowMinAge'/.test(src), 'hard stop below minimum age');
-  assert(src.includes('doseBelowMinAge:') && src.split('doseBelowMinAge:').length === 3, 'en and ar messages');
+  assert(!/doseError\(tf\('doseBelowMinAge'/.test(src), 'hard stop removed (his decision 2026-12-01)');
+  assert(/ageCaveat&&ageBelow/.test(src), 'below-minimum warning still rendered');
 });
 check('r207: amoxicillin-clavulanate high-dose regimen is computed and still capped', () => {
   const med = doseMedicines.find(m => m.id === 'amoxicillin_clavulanate');
@@ -220,4 +223,26 @@ check('r207: interactions.worst never invents a severity', () => {
   assert.strictEqual(w(['minor']), 'minor');
   assert.strictEqual(w(['minor', 'major', 'moderate']), 'major');
 });
+check('r207: reminder store hydrates from and writes to the encrypted privacy store', async () => {
+  const written = {};
+  const rw = {
+    localStorage: null, navigator: {}, document: undefined,
+    DawayaPrivacy: {
+      read: async k => (k === 'dawaya-reminders-v1' ? [{ id: 'r1', name: 'Panadol', dose: '500mg', time: '08:00', created: 'x' }] : null),
+      write: async (k, v) => { written[k] = v; }
+    }
+  };
+  loadScript('core.js', rw);
+  const store2 = rw.DawayaCore.reminders.createStore();
+  assert.strictEqual(store2.list().length, 0, 'empty before hydration');
+  await store2.hydrate();
+  assert.strictEqual(store2.list().length, 1, 'hydrated from the privacy store');
+  store2.add({ name: 'Augmentin', dose: '1g', time: '20:00' });
+  assert.strictEqual(written['dawaya-reminders-v1'].length, 2, 'saves go to the privacy store');
+  assert.strictEqual(store2.list()[0].name + store2.list()[1].name !== '', true);
+});
+await checkQueue;
+if (checkFailure) throw checkFailure;
 console.log(`\nDose/interaction suite: ${passed} checks passed.`);
+};
+top().catch(e => { console.error(e); process.exit(1); });

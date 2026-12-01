@@ -24,10 +24,12 @@
   var REMINDERS_KEY = 'dawaya-reminders-v1';
   var REMINDERS_TAKEN_KEY = 'dawaya-reminder-taken-v1';
   var QUERY_HISTORY_KEY = 'dawaya-query-history';
+  var CALC_HISTORY_KEY = 'dawaya-calc-history';
+  var STUDY_STATS_KEY = 'dawaya-study-stats';
 
   var MEMORY_KEY = 'dawaya-remember-queries';
   var AUTO_DELETE_KEY = 'dawaya-auto-delete-history';
-  var HEALTH_KEYS = [HISTORY_KEY, QUERY_HISTORY_KEY, CUSTOM_DRUGS_KEY, REMINDERS_KEY, REMINDERS_TAKEN_KEY];
+  var HEALTH_KEYS = [HISTORY_KEY, QUERY_HISTORY_KEY, CUSTOM_DRUGS_KEY, REMINDERS_KEY, REMINDERS_TAKEN_KEY, CALC_HISTORY_KEY, STUDY_STATS_KEY];
 
   function store() {
     try { return root.localStorage || null; } catch (_) { return null; }

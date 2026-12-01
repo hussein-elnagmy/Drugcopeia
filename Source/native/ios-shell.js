@@ -370,6 +370,13 @@
      follow-ups for a reminder in that set and keep its daily alert, so nothing
      pings again for a dose the reader already acknowledged. */
   function takenToday() {
+    /* r207: reminders live in the encrypted privacy store now; the web layer
+       exposes the decrypted view through DawayaReminderBridge. The localStorage
+       read below is only the legacy fallback before hydration. */
+    const bridge = window.DawayaReminderBridge;
+    if (bridge && typeof bridge.takenToday === 'function') {
+      try { return bridge.takenToday().map(String); } catch (_) { return []; }
+    }
     try {
       const map = JSON.parse(window.localStorage.getItem(TAKEN_KEY) || '{}');
       const now = new Date();
@@ -382,6 +389,21 @@
   }
 
   function collectReminders() {
+    const bridge = window.DawayaReminderBridge;
+    if (bridge && typeof bridge.list === 'function') {
+      try {
+        const taken = new Set(takenToday());
+        return bridge.list().slice(0, MAX_REMINDERS).map(item => ({
+          id: String(item && item.id || '').slice(0, 80),
+          name: String(item && item.name || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+          dose: String(item && item.dose || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+          time: String(item && item.time || '').trim(),
+          taken: taken.has(String(item && item.id || ''))
+        })).filter(item => item.id && item.name && /^([01]\d|2[0-3]):[0-5]\d$/.test(item.time));
+      } catch (_) {
+        return [];
+      }
+    }
     try {
       const raw = window.localStorage.getItem(REMINDER_KEY);
       if (!raw) return [];
@@ -433,6 +455,11 @@
       });
     }, Number.isFinite(delay) ? delay : 350);
   }
+
+  /* r207: the encrypted store no longer writes these keys to localStorage on
+     every change, so the web layer announces changes with an event. The
+     storage watcher below stays as the legacy path. */
+  document.addEventListener('dawaya:reminders-changed', () => noteReminderChange());
 
   try {
     const storageProto = window.Storage && window.Storage.prototype;

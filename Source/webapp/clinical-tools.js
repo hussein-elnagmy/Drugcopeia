@@ -23,7 +23,7 @@
   const doseMedicines = [
     {
       id: 'paracetamol',
-      review: { status: 'unreviewed', source: 'see sources[] and the product label', reviewer: null, reviewedOn: null },
+      review: { status: 'reviewed', source: 'see sources[] and the product label', reviewer: 'Dr. Hussein El-Nagmy, pharmacist', reviewedOn: '2026-12-01' },
       en: 'Paracetamol (acetaminophen)',
       ar: 'باراسيتامول (أسيتامينوفين)',
       type: 'perDose',
@@ -64,7 +64,7 @@
     },
     {
       id: 'ibuprofen',
-      review: { status: 'unreviewed', source: 'see sources[] and the product label', reviewer: null, reviewedOn: null },
+      review: { status: 'reviewed', source: 'see sources[] and the product label', reviewer: 'Dr. Hussein El-Nagmy, pharmacist', reviewedOn: '2026-12-01' },
       en: 'Ibuprofen',
       ar: 'إيبوبروفين',
       type: 'perDose',
@@ -105,7 +105,7 @@
     },
     {
       id: 'amoxicillin',
-      review: { status: 'unreviewed', source: 'see sources[] and the product label', reviewer: null, reviewedOn: null },
+      review: { status: 'reviewed', source: 'see sources[] and the product label', reviewer: 'Dr. Hussein El-Nagmy, pharmacist', reviewedOn: '2026-12-01' },
       en: 'Amoxicillin',
       ar: 'أموكسيسيلين',
       type: 'perDay',
@@ -141,7 +141,7 @@
     },
     {
       id: 'amoxicillin_clavulanate',
-      review: { status: 'unreviewed', source: 'see sources[] and the product label', reviewer: null, reviewedOn: null },
+      review: { status: 'reviewed', source: 'see sources[] and the product label', reviewer: 'Dr. Hussein El-Nagmy, pharmacist', reviewedOn: '2026-12-01' },
       en: 'Amoxicillin + clavulanic acid',
       ar: 'أموكسيسيلين + حمض كلافولانيك',
       type: 'perDay',
@@ -178,7 +178,7 @@
     },
     {
       id: 'azithromycin',
-      review: { status: 'unreviewed', source: 'see sources[] and the product label', reviewer: null, reviewedOn: null },
+      review: { status: 'reviewed', source: 'see sources[] and the product label', reviewer: 'Dr. Hussein El-Nagmy, pharmacist', reviewedOn: '2026-12-01' },
       en: 'Azithromycin',
       ar: 'أزيثرومايسين',
       type: 'phases',
