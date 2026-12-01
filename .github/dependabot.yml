@@ -8,6 +8,21 @@ updates:
     directory: /Source
     schedule:
       interval: weekly
+    # Owner decision 2026-12-01: capacitor 8.6.3 pulls a dependency with a
+    # known high-severity vulnerability (fails the CI npm audit gate).
+    # "Stop it permanently and never use it again."
+    ignore:
+      - dependency-name: '@capacitor/ios'
+        versions: ['8.6.3']
+      - dependency-name: '@capacitor/android'
+        versions: ['8.6.3']
+      # cli and core 8.6.3 are not flagged themselves, but the capacitor
+      # packages must stay version-aligned; 8.6.4+ will be proposed for the
+      # whole family at once.
+      - dependency-name: '@capacitor/cli'
+        versions: ['8.6.3']
+      - dependency-name: '@capacitor/core'
+        versions: ['8.6.3']
   - package-ecosystem: gomod
     directory: /Source/windows
     schedule:
