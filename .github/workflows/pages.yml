@@ -18,10 +18,10 @@ jobs:
       url: ${{ steps.d.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Prepare web app
-        run: touch Source/www/.nojekyll
       - name: The shipped web copies must match the REVISION and the source
         run: node Source/scripts/sync-all.mjs --check
+      - name: Prepare web app
+        run: touch Source/www/.nojekyll
       - name: Every service worker shell file must be in the artifact
         run: node Source/scripts/check-shell-urls.mjs Source/www
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
