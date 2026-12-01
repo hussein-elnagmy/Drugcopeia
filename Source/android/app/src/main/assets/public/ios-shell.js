@@ -32,6 +32,9 @@
 
   const ANDROID_NATIVE_METHODS = new Set(['syncReminders', 'setOfflineMode', 'startVoiceSearch', 'stopVoiceSearch', 'presentWebPage', 'presentInAppBrowser', 'secureAvailable', 'secureRead', 'secureWrite', 'secureClear', 'secureClearAll']);
 
+  /* r207: methods the iOS plugin (DawayaShellPlugin.swift) actually registers. A late-registered method is only claimed when it is on this list. */
+  const IOS_NATIVE_METHODS = new Set(['ready', 'setAppearance', 'speak', 'stopSpeaking', 'share', 'syncReminders', 'presentDrugDetail', 'presentWebPage', 'presentInAppBrowser', 'openMail', 'secureAvailable', 'secureRead', 'secureWrite', 'secureClear', 'secureClearAll', 'scanCode', 'readPhoto', 'startVoiceSearch', 'stopVoiceSearch', 'setOfflineMode', 'saveFile']);
+
   function plugin() {
     try {
       return cap.Plugins && cap.Plugins[PLUGIN_NAME] ? cap.Plugins[PLUGIN_NAME] : null;
@@ -61,7 +64,9 @@
     if (typeof cap.nativePromise !== 'function') return false;
     let platform = '';
     try { platform = typeof cap.getPlatform === 'function' ? cap.getPlatform() : ''; } catch (_) {}
-    return platform === 'android' ? ANDROID_NATIVE_METHODS.has(method) : true;
+    if (platform === 'android') return ANDROID_NATIVE_METHODS.has(method);
+    if (platform === 'ios') return IOS_NATIVE_METHODS.has(method);
+    return false;
   }
 
   function call(method, options) {

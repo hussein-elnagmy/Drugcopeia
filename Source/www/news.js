@@ -19,7 +19,14 @@
   'use strict';
 
   var CACHE_KEY = 'dawaya-news-v1';
-  var SNAPSHOT_URL = 'news.json';
+  var SNAPSHOT_URL = (function () {
+    /* r207: carry the asset revision so the service worker's precached copy matches this request. */
+    try {
+      var tag = document.currentScript && document.currentScript.src || '';
+      var m = /[?&]v=(\d+)/.exec(tag);
+      return m ? 'news.json?v=' + m[1] : 'news.json';
+    } catch (_) { return 'news.json'; }
+  })();
   var TTL = 6 * 60 * 60 * 1000;
   var MAX_ITEMS = 40;
   var MAX_AGE_DAYS = 120;

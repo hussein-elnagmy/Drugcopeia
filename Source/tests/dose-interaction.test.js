@@ -198,4 +198,26 @@ check('r206: app.js requires age and refuses below the minimum age', () => {
   assert(/ageMonths<medicine\.minAgeMonths\)\{\s*doseError\(tf\('doseBelowMinAge'/.test(src), 'hard stop below minimum age');
   assert(src.includes('doseBelowMinAge:') && src.split('doseBelowMinAge:').length === 3, 'en and ar messages');
 });
+check('r207: amoxicillin-clavulanate high-dose regimen is computed and still capped', () => {
+  const med = doseMedicines.find(m => m.id === 'amoxicillin_clavulanate');
+  const r = computeDose(med, 20);
+  assert(r.highDose, 'high dose present');
+  assert.strictEqual(r.highDose.perDose[1], 900);
+  for (let w = 2; w <= 60; w += 0.5) {
+    const h = computeDose(med, w).highDose;
+    assert(h.daily.high <= med.maxDaily + 1e-9 && h.perDose[1] <= med.maxPerDose + 1e-9, 'cap at ' + w);
+  }
+});
+check('r207: perDose medicine without a per-kg cap does not produce NaN', () => {
+  const r = computeDose({ type: 'perDose', perDose: [10, 15], dosesPerDay: 3, maxPerDose: 500, maxDaily: 1500 }, 20);
+  assert(r.perDose.every(Number.isFinite) && Number.isFinite(r.daily.max));
+});
+check('r207: interactions.worst never invents a severity', () => {
+  const cw = { localStorage: null, navigator: {}, document: undefined };
+  loadScript('core.js', cw);
+  const w = cw.DawayaCore.interactions.worst;
+  assert.strictEqual(w([]), 'none');
+  assert.strictEqual(w(['minor']), 'minor');
+  assert.strictEqual(w(['minor', 'major', 'moderate']), 'major');
+});
 console.log(`\nDose/interaction suite: ${passed} checks passed.`);

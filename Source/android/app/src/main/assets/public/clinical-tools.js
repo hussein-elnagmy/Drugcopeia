@@ -963,18 +963,22 @@
   /* r206: one pure function holds the dose maths, so the screen and the tests
      use the same code. A shown per-dose figure never exceeds what the daily
      maximum allows over the usual number of doses. */
-  function computeDose(medicine, weight) {
+  function computeDose(medicine, weight, options) {
     const dosesPerDay = medicine.dosesPerDay || medicine.maxDoses || 1;
     let perDose = null, daily = null, phases = [];
     let plannedDaily = null, dailyCap = null;
     if (medicine.type === 'perDose') {
       plannedDaily = weight * medicine.perDose[1] * dosesPerDay;
-      dailyCap = Math.min(weight * medicine.maxDailyPerKg, medicine.maxDaily);
-      const lowCap = Math.min(medicine.maxPerDose, dailyCap / dosesPerDay);
+      /* r207: a missing cap field must not turn the whole result into NaN. */
+      const capCandidates = [weight * medicine.maxDailyPerKg, medicine.maxDaily].filter(Number.isFinite);
+      dailyCap = capCandidates.length ? Math.min(...capCandidates) : Infinity;
+      const lowCap = Math.min(Number.isFinite(medicine.maxPerDose) ? medicine.maxPerDose : Infinity, dailyCap / dosesPerDay);
       perDose = [Math.min(weight * medicine.perDose[0], lowCap), Math.min(weight * medicine.perDose[1], lowCap)];
       daily = { max: Math.min(dailyCap, perDose[1] * dosesPerDay) };
     } else if (medicine.type === 'perDay') {
-      const rawLow = weight * medicine.perDay[0], rawHigh = weight * medicine.perDay[1];
+      /* r207: options.highDose uses the prescriber-selected regimen (highDosePerDay), still bounded by the same caps. */
+      const range = options && options.highDose && Number.isFinite(medicine.highDosePerDay) ? [medicine.highDosePerDay, medicine.highDosePerDay] : medicine.perDay;
+      const rawLow = weight * range[0], rawHigh = weight * range[1];
       plannedDaily = rawHigh;
       dailyCap = Math.min(medicine.maxDaily, medicine.maxPerDose * dosesPerDay);
       const pLow = Math.min(rawLow / dosesPerDay, medicine.maxPerDose, medicine.maxDaily / dosesPerDay);
@@ -986,7 +990,12 @@
       plannedDaily = Math.max(...medicine.phases.map(phase => weight * phase.mgPerKg));
       dailyCap = Math.max(...medicine.phases.map(phase => phase.maxMg));
     }
-    return { dosesPerDay, perDose, daily, phases, plannedDaily, dailyCap, dailyCapped: plannedDaily > dailyCap };
+    const effectiveMaxPerDose = Number.isFinite(medicine.maxPerDose) && Number.isFinite(dailyCap) ? Math.min(medicine.maxPerDose, dailyCap / dosesPerDay) : (Number.isFinite(medicine.maxPerDose) ? medicine.maxPerDose : null);
+    const result = { dosesPerDay, perDose, daily, phases, plannedDaily, dailyCap, dailyCapped: plannedDaily > dailyCap, effectiveMaxPerDose };
+    if (!(options && options.highDose) && medicine.type === 'perDay' && Number.isFinite(medicine.highDosePerDay)) {
+      result.highDose = computeDose(medicine, weight, { highDose: true });
+    }
+    return result;
   }
 
   window.DAWAYA_CLINICAL = {

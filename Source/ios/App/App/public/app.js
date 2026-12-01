@@ -15,6 +15,13 @@
     }
   })();
   const withRev = (url) => (ASSET_REV ? `${url}${url.includes('?') ? '&' : '?'}v=${ASSET_REV}` : url);
+  /* r207: URL guards for values interpolated into innerHTML. */
+  const safeHttpUrl = (value) => { try { const u = new URL(String(value || '')); return u.protocol === 'https:' ? u.href : '#'; } catch (_) { return '#'; } };
+  const safeThumb = (value) => { const v = String(value || ''); if (v.startsWith('blob:')) return v; try { const u = new URL(v); return (u.protocol === 'https:' && (u.hostname === 'upload.wikimedia.org' || u.hostname === 'commons.wikimedia.org')) ? u.href : ''; } catch (_) { return ''; } };
+  /* r207: prices come from a dataset whose date is not recorded (dataset-meta.json date "unknown"). Say so next to the price; show a real date only when the metadata carries one. */
+  let datasetMetaDate = '';
+  try { window.DawayaNet.request(withRev('assets/ai/dataset-meta.json')).then(r => r.ok ? r.json() : null).then(m => { if (m && /^\d{4}-\d{2}(-\d{2})?$/.test(String(m.date || ''))) datasetMetaDate = m.date; }).catch(() => {}); } catch (_) {}
+  const priceAsOf = (translate) => datasetMetaDate ? translate('priceAsOf').replace('{date}', datasetMetaDate) : translate('priceDateUnknown');
   const SUGGESTION_EMAIL = 'hussein.sayed994@gmail.com';
   const CUSTOM_DRUGS_KEY = 'dawaya-custom-drugs-v1';
   const NEW_MEDICINE_SUBJECT = 'إضافة دواء جديد';
@@ -23,6 +30,13 @@
   const ID_FIELD_SELECTOR = 'input[type="text"],input:not([type]),input[type="search"],textarea';
   function sanitizeUserText(value){
     let text = String(value == null ? '' : value), removed = false;
+    /* r207: a bare product barcode (GTIN-8/12/13 with a valid check digit) is not personal data; keep it so a typed or scanned code can reach the barcode lookup. 14+ digit runs, phone-shaped runs and mixed text still go through the filters below. */
+    const bare = text.trim();
+    if (/^\d{8}$|^\d{12,13}$/.test(bare) && !(bare.length === 12 && /^201/.test(bare))) {
+      const d = bare.split('').map(Number), check = d.pop();
+      const sum = d.reverse().reduce((acc, digit, i) => acc + digit * (i % 2 === 0 ? 3 : 1), 0);
+      if ((10 - (sum % 10)) % 10 === check) return { text: bare, removed: false };
+    }
     const email = /[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
     const nationalId = /(^|[^\d])\d{14}(?!\d)/g;
     const phone = /(^|[^\d])((?:\+|00)?\d[\d\s().-]{5,}\d)(?!\d)/g;
@@ -232,6 +246,9 @@
       doseRulePerDose:'Reference range: {low}–{high} mg/kg per dose, not more than {max} mg per dose.',
       doseRulePerDay:'Reference range: {low}–{high} mg/kg per day, divided into {count} doses.',
       doseRulePhase:'{phase}: {mgPerKg} mg/kg once daily (maximum {max} mg).',
+      priceDateUnknown:'price date unknown, confirm at the pharmacy',
+      priceAsOf:'price as of {date}',
+      doseHighDoseFigure:'Prescriber-directed high dose (per dose × doses = per day)',
       doseHighDose:'A higher-dose regimen (for example, 90 mg/kg/day for some ear infections) must be selected by a prescriber and stay within the product’s maximum daily dose.',
       doseSafetyTitle:'Safety notes',
       doseAgeWarningTitle:'Age caveat',
@@ -383,6 +400,9 @@
       doseRulePerDose:'النطاق المرجعي: {low}–{high} مجم/كجم لكل جرعة، وبحد أقصى {max} مجم للجرعة.',
       doseRulePerDay:'النطاق المرجعي: {low}–{high} مجم/كجم/يوم، مقسمة على {count} جرعات.',
       doseRulePhase:'{phase}: {mgPerKg} مجم/كجم مرة يوميًا (بحد أقصى {max} مجم).',
+      priceDateUnknown:'تاريخ السعر غير معروف، تأكد من الصيدلية',
+      priceAsOf:'السعر بتاريخ {date}',
+      doseHighDoseFigure:'الجرعة العالية بتوجيه الطبيب (للجرعة × عدد الجرعات = في اليوم)',
       doseHighDose:'الجرعة الأعلى (مثل 90 مجم/كجم/يوم لبعض حالات التهاب الأذن) يجب أن يحددها الطبيب وألا تتجاوز الحد الأقصى اليومي للمنتج.',
       doseSafetyTitle:'تنبيهات السلامة',
       doseAgeWarningTitle:'تنبيه العمر',
@@ -1270,7 +1290,7 @@ const CONDITION_SUBGROUPS={
       :(guideSections?`${guideSections}<p class="lab-guide-credit">${esc(t('labGuideCredit'))}</p>`:summarySections);
     detail.innerHTML=`<span class="lab-test-code">${esc(selected[3+(language==='ar'?0:1)])}</span><h2>${esc(title)}</h2><div class="lab-detail-meta"><span>${esc(t('labSpecialtyLabel'))}: <b>${esc(specialtyName)}</b></span><span>${esc(t('labGroupLabel'))}: <b>${esc(groupName)}</b></span></div>${body}`;
     const ref=window.LAB_REFERENCE?.[selected[0]]||{},normal=ref.normal?.[language==='ar'?'ar':'en']||(language==='ar'?'اعتمد المجال المرجعي المطبوع في تقرير المختبر؛ لا يوجد مجال موحد لجميع الطرق والفئات.':'Use the reference interval printed on your lab report; intervals are not universal across methods and groups.'),critical=ref.critical?.[language==='ar'?'ar':'en']||(language==='ar'?'لا يوجد حد رقمي موحد. يحدد المختبر قيم التنبيه الحرجة وفق طريقته وسياسة الإبلاغ لديه.':'There is no universal numeric cutoff. The laboratory sets critical alert limits for its method and reporting policy.'),valueSource=ref.normalSource||source,criticalSource=ref.source;
-    detail.insertAdjacentHTML('beforeend',`<section class="lab-value-panel"><h3>${esc(t('labReference'))}</h3><p>${esc(normal)}</p><a href="${valueSource}" target="_blank" rel="noopener noreferrer">${esc(t('labValueSource'))} ↗</a></section><section class="lab-value-panel lab-critical-panel"><h3>${esc(t('labCritical'))}</h3><p>${esc(critical)}</p>${criticalSource?`<a href="${criticalSource}" target="_blank" rel="noopener noreferrer">${esc(t('labValueSource'))} ↗</a>`:''}</section><p class="lab-value-disclaimer">${esc(t('labValueDisclaimer'))}</p><section class="lab-sources"><h3>${esc(t('labOfficialSources'))}</h3><div class="detail-links"><a href="${source}" target="_blank" rel="noopener noreferrer">${esc(t('labSource'))} ↗</a><a href="https://medlineplus.gov/lab-tests/" target="_blank" rel="noopener noreferrer">MedlinePlus · Lab Tests ↗</a><a href="https://www.testing.com/?s=${testQuery}" target="_blank" rel="noopener noreferrer">${esc(t('sourceTestingCom'))} ↗</a><a href="https://www.nhs.uk/search/results?q=${testQuery}%20test" target="_blank" rel="noopener noreferrer">${esc(t('sourceNhs'))} ↗</a><a href="https://search.cdc.gov/search/?query=${testQuery}" target="_blank" rel="noopener noreferrer">${esc(t('sourceCdc'))} ↗</a></div></section>`);
+    detail.insertAdjacentHTML('beforeend',`<section class="lab-value-panel"><h3>${esc(t('labReference'))}</h3><p>${esc(normal)}</p><a href="${esc(safeHttpUrl(valueSource))}" target="_blank" rel="noopener noreferrer">${esc(t('labValueSource'))} ↗</a></section><section class="lab-value-panel lab-critical-panel"><h3>${esc(t('labCritical'))}</h3><p>${esc(critical)}</p>${criticalSource?`<a href="${esc(safeHttpUrl(criticalSource))}" target="_blank" rel="noopener noreferrer">${esc(t('labValueSource'))} ↗</a>`:''}</section><p class="lab-value-disclaimer">${esc(t('labValueDisclaimer'))}</p><section class="lab-sources"><h3>${esc(t('labOfficialSources'))}</h3><div class="detail-links"><a href="${esc(safeHttpUrl(source))}" target="_blank" rel="noopener noreferrer">${esc(t('labSource'))} ↗</a><a href="https://medlineplus.gov/lab-tests/" target="_blank" rel="noopener noreferrer">MedlinePlus · Lab Tests ↗</a><a href="https://www.testing.com/?s=${testQuery}" target="_blank" rel="noopener noreferrer">${esc(t('sourceTestingCom'))} ↗</a><a href="https://www.nhs.uk/search/results?q=${testQuery}%20test" target="_blank" rel="noopener noreferrer">${esc(t('sourceNhs'))} ↗</a><a href="https://search.cdc.gov/search/?query=${testQuery}" target="_blank" rel="noopener noreferrer">${esc(t('sourceCdc'))} ↗</a></div></section>`);
     if(!labContentLocal.tests)loadLabContent().then(tests=>{if(tests&&labSelectedTest===selected[0])renderLabTestDetail(selected)});
   }
   function renderLabCatalog(){
@@ -2242,7 +2262,7 @@ const CONDITION_SUBGROUPS={
       if(!usable.length){grid.hidden=true;status.textContent=t('photosFailed');setCommonsToggle(false);return}
       commonsPhotos=usable;
       commonsObjectUrls=usable.map(row=>row.thumb);
-      grid.innerHTML=usable.map((row,index)=>`<button type="button" class="commons-cell${row.vector?' is-vector':''}" data-commons-open="${index}"><img class="commons-thumb" src="${row.thumb}" alt="${esc(row.name)}" loading="lazy" decoding="async"><span class="commons-name">${esc(row.name)}</span></button>`).join('');
+      grid.innerHTML=usable.map((row,index)=>`<button type="button" class="commons-cell${row.vector?' is-vector':''}" data-commons-open="${index}"><img class="commons-thumb" src="${esc(safeThumb(row.thumb))}" alt="${esc(row.name)}" loading="lazy" decoding="async"><span class="commons-name">${esc(row.name)}</span></button>`).join('');
       status.textContent=t('commonsShownNote');
     }catch(_){
       if(request!==commonsRequestId||activeDrug!==drug)return;
@@ -2618,7 +2638,7 @@ const CONDITION_SUBGROUPS={
     refreshNativeDetailButton(drug);
     const en=brandEn(drug),ar=val(drug,'commercial_name_ar'),sci=val(drug,'scientific_name'),cls=val(drug,'drug_class'),maker=val(drug,'manufacturer'),route=val(drug,'route'),price=priceText(drug),notes=findClinicalNotes(drug);
     const isCustom=Boolean(drug&&drug._custom),concentration=val(drug,'custom_concentration'),units=val(drug,'custom_units');
-    const priceLabel=price?`${Number(price).toLocaleString(language==='ar'?'ar-EG':'en-US')} ${language==='ar'?'ج.م':'EGP'}`:t('notAvailable');
+    const priceLabel=price?`${Number(price).toLocaleString(language==='ar'?'ar-EG':'en-US')} ${language==='ar'?'ج.م':'EGP'} · ${priceAsOf(t)}`:t('notAvailable');
     const primaryName=en||ar,arabicName=ar&&clean(ar)!==clean(primaryName||'')?ar:'';
     $('#modalTitle').textContent=prettyDrugName(primaryName)||t('medicine');
     $('#modalEnglish').textContent=sci||'';
@@ -3434,7 +3454,7 @@ const CONDITION_SUBGROUPS={
     if(language==='ar'&&english&&english!==clean(medicineDisplayName(drug)))detail=english.slice(0,90);
     else{
       const maker=clean(val(drug,'manufacturer')),price=priceText(drug);
-      detail=[maker,price?`${price} EGP`:''].filter(Boolean).join(' · ');
+      detail=[maker,price?`${Number(price).toLocaleString(language==='ar'?'ar-EG':'en-US')} ${language==='ar'?'ج.م':'EGP'}`:''].filter(Boolean).join(' · ');
     }
     return [ingredient,route,detail].filter(Boolean).join(' · ');
   }
@@ -3904,11 +3924,12 @@ const CONDITION_SUBGROUPS={
       if(daily.high!==undefined)metrics.push(doseMetric(t('dosePerDay'),`${doseNumber(daily.low)}–${doseNumber(daily.high)}`,t('doseMg')));
       else metrics.push(doseMetric(t('doseMaxPerDay'),doseNumber(daily.max),t('doseMg')));
     }
+    if(calc.highDose&&calc.highDose.perDose&&calc.highDose.daily)metrics.push(doseMetric(t('doseHighDoseFigure'),`${doseNumber(calc.highDose.perDose[1])} × ${calc.highDose.dosesPerDay} = ${doseNumber(calc.highDose.daily.high)}`,t('doseMg'),concentration?tf('doseVolumeSingle',{value:volumeNumber(calc.highDose.perDose[1]*factor)}):''));
     phases.forEach(phase=>metrics.push(doseMetric(phase.label,doseNumber(phase.mg),t('doseMg'),concentration?tf('doseVolumeSingle',{value:volumeNumber(phase.mg*factor)}):'')));
     const meta=[];
     if(medicine.interval)meta.push(tf('doseInterval',{interval:clinicalLocale(medicine.interval)}));
     if(medicine.type==='perDose'||medicine.type==='perDay')meta.push(tf('doseDosesPerDay',{count:clinicalNumber(dosesPerDay)}));
-    if(perDose&&medicine.maxPerDose)meta.push(tf('doseMaxPerDose',{max:clinicalNumber(medicine.maxPerDose)}));
+    if(perDose&&calc.effectiveMaxPerDose)meta.push(tf('doseMaxPerDose',{max:clinicalNumber(Math.round(calc.effectiveMaxPerDose))}));
     const ageText=age===null?'':`${clinicalNumber(age,age%1?1:0)} ${ageUnitInput.value==='months'?t('doseMonths'):t('doseYears')}`;
     const ageNote=age===null?t('doseAgeNotEntered'):tf('doseAgeNote',{age:ageText});
     const ageCaveat=clinicalLocale(medicine.ageWarning);

@@ -414,6 +414,14 @@
       referrerPolicy: 'no-referrer',
       redirect: 'follow',
       signal: opts.signal || null
+    }).then(function (response) {
+      /* r207: a redirect may only land on another allowlisted model host. */
+      if (response && response.redirected && response.url) {
+        var finalUrl;
+        try { finalUrl = new URL(response.url); } catch (_) { throw PrivacyBlockedError('unparseable-url'); }
+        if (finalUrl.protocol !== 'https:' || !modelEntry(finalUrl)) throw PrivacyBlockedError('host-not-allowlisted', hostOf(finalUrl));
+      }
+      return response;
     });
   }
 

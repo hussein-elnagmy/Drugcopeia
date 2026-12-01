@@ -386,10 +386,13 @@
 
   function worst(entries) {
     if (!entries || !entries.length) return 'none';
-    return entries.reduce((current, entry) => {
+    /* r207: start from nothing, so a list that holds only lower severities reports the lowest-rank one it has instead of a made-up 'moderate'. */
+    const found = entries.reduce((current, entry) => {
       const severity = entry && entry.pair ? entry.pair.severity : entry;
-      return severity && rank(severity) < rank(current) ? severity : current;
-    }, 'moderate');
+      if (!severity) return current;
+      return current === null || rank(severity) < rank(current) ? severity : current;
+    }, null);
+    return found === null ? 'none' : found;
   }
 
   /* ---------- Reminder scheduling ---------- */
