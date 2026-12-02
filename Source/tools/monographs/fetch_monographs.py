@@ -43,19 +43,19 @@ UA = "Drugcopeia-offline-bundle/1.0 (educational; contact via GitHub hussein-eln
 
 # Per-section character caps, trimmed at a sentence boundary.
 SECTIONS = {
-    "boxed_warning": ("boxed_warning", 1500),
-    "indications": ("indications_and_usage", 1800),
-    "dosage": ("dosage_and_administration", 2200),
-    "contraindications": ("contraindications", 1200),
-    "warnings": ("warnings_and_cautions", 2500),
-    "adverse_reactions": ("adverse_reactions", 2000),
-    "interactions": ("drug_interactions", 1800),
-    "pregnancy": ("pregnancy", 1500),
-    "mechanism": ("mechanism_of_action", 1000),
+    "boxed_warning": ("boxed_warning", 20000),
+    "indications": ("indications_and_usage", 20000),
+    "dosage": ("dosage_and_administration", 20000),
+    "contraindications": ("contraindications", 20000),
+    "warnings": ("warnings_and_cautions", 20000),
+    "adverse_reactions": ("adverse_reactions", 20000),
+    "interactions": ("drug_interactions", 20000),
+    "pregnancy": ("pregnancy", 20000),
+    "mechanism": ("mechanism_of_action", 20000),
 }
 FALLBACK_SECTIONS = {  # when the primary field is missing
-    "warnings": ("warnings", 2500),
-    "pregnancy": ("use_in_specific_populations", 1200),
+    "warnings": ("warnings", 20000),
+    "pregnancy": ("use_in_specific_populations", 20000),
 }
 
 SALT_WORDS = {
