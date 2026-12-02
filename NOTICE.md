@@ -17,5 +17,11 @@ remain the work of their sources and are not claimed under the project's license
   These are U.S. reference labels for the named ingredient, shown with the source
   label's date; they are not the Egyptian product's own labeling unless the app
   states a verified match, and the local leaflet stays the reference.
+- **Arabic one-line uses per Egyptian brand** (`egyptian-uses-ar.json`) — from the
+  `eg-drugs` dataset by Mahmoud Mohamed, Creative Commons Attribution 4.0
+  (https://github.com/mahmoudfalous/eg-drugs; licence as stated by the dataset's
+  compiler, which does not state the origin of the underlying text). Attached only
+  on an exact brand-name match, shown in the Arabic interface with attribution,
+  not reviewed by a pharmacist. Not a substitute for the official EDA leaflet.
 - **Egyptian medicine directory** (`egyptian-drugs.json`) — see the source link in
   the app footer.
