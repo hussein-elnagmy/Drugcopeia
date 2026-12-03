@@ -2438,3 +2438,4 @@ html[dir="rtl"] .suggestions,html[dir="rtl"] .condition-suggestions,html[dir="rt
 .feat-qmissing{border-style:dashed}
 .feat-quick summary:focus-visible{outline:2px solid #1b5fc2;outline-offset:2px}
 .feat-usmap-miss{display:block}.feat-usmap-miss .feat-nodata{display:block;margin-top:4px}
+.interaction-summary{border-inline-start:4px solid var(--blue,#2563a8)}.interaction-summary h2{font-size:1.05rem}

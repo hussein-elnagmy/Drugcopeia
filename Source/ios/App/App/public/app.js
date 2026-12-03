@@ -232,6 +232,10 @@
       doseReviewReviewed:'Clinically reviewed by {reviewer} on {date}',
       doseConcentrationPresets:'Common concentrations (mg per 5 mL) — check your bottle:',
       interactionThirdLabel:'Third medicine or active ingredient (optional)',
+      interactionMoreLabel:'Another medicine or active ingredient (optional)',
+      interactionSummaryKicker:'Summary',
+      interactionSummaryBody:'{total} pairs checked: {found} with a listed interaction, {nodata} not in this guide.',
+      interactionSummaryNote:'Not in this guide is not the same as no interaction. Absence of data never means safe. Each pair is listed below.',
       reminderExport:'Export reminders',
       reminderExportDone:'Reminders exported as a file.',
       reminderExportEmpty:'No reminders to export yet.',
@@ -386,6 +390,10 @@
       doseReviewReviewed:'تمت المراجعة سريريًا بواسطة {reviewer} بتاريخ {date}',
       doseConcentrationPresets:'تركيزات شائعة (مجم لكل 5 مل) — تحقق من عبوتك:',
       interactionThirdLabel:'الدواء أو المادة الفعالة الثالثة (اختياري)',
+      interactionMoreLabel:'دواء أو مادة فعالة أخرى (اختياري)',
+      interactionSummaryKicker:'ملخص',
+      interactionSummaryBody:'تم فحص {total} أزواج: {found} بها تفاعل مدرج، و{nodata} غير موجودة في الدليل.',
+      interactionSummaryNote:'غير موجود في الدليل لا يعني عدم وجود تفاعل. غياب البيانات لا يعني الأمان. كل زوج مذكور أدناه.',
       reminderExport:'تصدير التذكيرات',
       reminderExportDone:'تم تصدير التذكيرات في ملف.',
       reminderExportEmpty:'لا توجد تذكيرات للتصدير بعد.',
@@ -3898,7 +3906,7 @@ const CONDITION_SUBGROUPS={
     renderHint();
     return picker;
   }
-  let dosePicker=null,interactionPickerA=null,interactionPickerB=null,interactionPickerC=null;
+  let dosePicker=null,interactionPickerA=null,interactionPickerB=null,interactionPickerC=null,interactionPickerExtra=[];
   function renderDoseSources(){
     renderClinicalSourceLinks($('#doseSources'),doseMedicines.flatMap(medicine=>medicine.sources||[]));
   }
@@ -4188,7 +4196,7 @@ const CONDITION_SUBGROUPS={
   function checkInteraction(silent=false){
     const box=$('#interactionResult');
     if(!box||!interactionPickerA||!interactionPickerB)return;
-    [interactionPickerA.input,interactionPickerB.input,interactionPickerC?.input].forEach(input=>input?.removeAttribute('aria-invalid'));
+    [interactionPickerA.input,interactionPickerB.input,interactionPickerC?.input,...interactionPickerExtra.map(p=>p.input)].forEach(input=>input?.removeAttribute('aria-invalid'));
     const a=interactionSideFromPicker(interactionPickerA),b=interactionSideFromPicker(interactionPickerB);
     const c=interactionPickerC?interactionSideFromPicker(interactionPickerC):null;
     if(!a||!b){
@@ -4199,8 +4207,14 @@ const CONDITION_SUBGROUPS={
       return;
     }
     const sides=c?[a,b,c]:[a,b];
-    const setA=new Set(a.agentIds),setB=new Set(b.agentIds);
-    if(setA.size&&setA.size===setB.size&&[...setA].every(id=>setB.has(id))){
+    for(const p of interactionPickerExtra){
+      const typed=Boolean(p.value().trim()),side=interactionSideFromPicker(p);
+      if(typed&&!side){setInteractionStatus(t('clinicalPickerChooseOne'),'error');clearInteractionResult();p.input.setAttribute('aria-invalid','true');p.focus();p.open();return}
+      if(side)sides.push(side);
+    }
+    const sameSet=(x,y)=>{const sx=new Set(x.agentIds),sy=new Set(y.agentIds);return sx.size&&sx.size===sy.size&&[...sx].every(id=>sy.has(id))};
+    const hasDup=sides.some((x,i)=>sides.some((y,j)=>j>i&&sameSet(x,y)));
+    if(hasDup){
       setInteractionStatus(t('interactionSame'),'error');
       clearInteractionResult();
       return;
@@ -4233,6 +4247,10 @@ const CONDITION_SUBGROUPS={
        absence of data is not proof of safety. With 3 medicines this is
        per-pair; with 2 it is the same single card as before. */
     if(!unsupported.length)noDataPairs.forEach(pair=>cards.push(interactionNoPairHtml(pair[0],pair[1])));
+    if(sides.length>3){
+      const total=sides.length*(sides.length-1)/2;
+      cards.unshift(`<article class="interaction-answer clinical-card interaction-summary"><span class="clinical-kicker">${esc(t('interactionSummaryKicker'))}</span><h2>${esc(tf('interactionSummaryBody',{total:clinicalNumber(total),found:clinicalNumber(pairs.length),nodata:clinicalNumber(noDataPairs.length),skipped:clinicalNumber(skipped.length?new Set(skipped.map(s=>[s.aId,s.bId].sort().join('|'))).size:0)}))}</h2><p class="interaction-answer-note">${esc(t('interactionSummaryNote'))}</p></article>`);
+    }
     setInteractionStatus('');
     box.innerHTML=cards.join('');
     box.querySelectorAll('[data-interaction-sources]').forEach(container=>{
@@ -4247,6 +4265,7 @@ const CONDITION_SUBGROUPS={
     interactionPickerA?.reset({silent:true});
     interactionPickerB?.reset({silent:true});
     interactionPickerC?.reset({silent:true});
+    interactionPickerExtra.forEach(p=>p.reset({silent:true}));
     setInteractionStatus('');
     clearInteractionResult();
     interactionPickerA?.focus();
@@ -4559,6 +4578,15 @@ const CONDITION_SUBGROUPS={
       input:'#interactionC',toggle:'#interactionCToggle',list:'#interactionCList',hint:'#interactionCExamples',mode:'interactions',
       onSelect:()=>{setInteractionStatus('');clearInteractionResult()},
       onClear:()=>{setInteractionStatus('');clearInteractionResult()}
+    });
+    if(!interactionPickerExtra.length)['D','E','F'].forEach(L=>{
+      if(!$('#interaction'+L))return;
+      interactionPickerExtra.push(createClinicalPicker({
+        picker:$('#interaction'+L)?.closest('.clinical-picker'),
+        input:'#interaction'+L,toggle:'#interaction'+L+'Toggle',list:'#interaction'+L+'List',hint:'#interaction'+L+'Examples',mode:'interactions',
+        onSelect:()=>{setInteractionStatus('');clearInteractionResult()},
+        onClear:()=>{setInteractionStatus('');clearInteractionResult()}
+      }));
     });
     renderInteractionSources();
     renderInteractionExamples();
@@ -5047,7 +5075,7 @@ const CONDITION_SUBGROUPS={
     if(interactionResultActive)checkInteraction(true);else clearInteractionResult();
   }
   $('#interactionSwap')?.addEventListener('click',swapInteractionSides);
-  ['#interactionA','#interactionB','#interactionC'].forEach(selector=>$(selector)?.addEventListener('input',()=>setInteractionStatus('')));
+  ['#interactionA','#interactionB','#interactionC','#interactionD','#interactionE','#interactionF'].forEach(selector=>$(selector)?.addEventListener('input',()=>setInteractionStatus('')));
   $('#interactionSearch')?.addEventListener('input',()=>renderInteractionList(true));
   $('#interactionSeverity')?.addEventListener('change',()=>renderInteractionList(true));
   $('#interactionMore')?.addEventListener('click',()=>{interactionBrowseShown+=8;renderInteractionList()});
