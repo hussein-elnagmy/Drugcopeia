@@ -1179,6 +1179,19 @@ async function main() {
 
   /* Same rule for a condition: "what are the symptoms of asthma" shows the Symptoms section
      of the MedlinePlus page, not the overview and causes passages that also matched. */
+  await test('port: without a runtime an interactions or dose question shows only that aspect, with an empty-state when the app has nothing', async () => {
+    RUNTIME.useAdapter(null);
+    RETRIEVAL.build(provider);
+    configureAssistant();
+    for (const [q, focus] of [['ما هي تداخلات بنادول؟', 'interactions'], ['ما هي جرعة بنادول؟', 'dose'], ['هل بنادول آمن في الحمل؟', 'pregnancy']]) {
+      const result = await ASSISTANT.ask(q);
+      equal(result.type, 'card', `${q}: type ${result.type}`);
+      equal(result.card.focus, focus, `${q}: focus`);
+      equal(mock.counts('generate'), 0, 'nothing generated');
+    }
+    RUNTIME.useAdapter(mock.adapter);
+  });
+
   await test('without a runtime a symptoms question is answered with the symptoms section only', async () => {
     RUNTIME.useAdapter(null);
     RETRIEVAL.build(provider);

@@ -407,6 +407,98 @@
    *           from ai/photo-ask.js: {route, name, code, evidence}) }
    * history: the earlier turns of this conversation, [{role:'user'|'assistant', text}]
    */
+  /* In smart-search mode the card is the answer, and the action chips ask about one aspect
+     of the medicine (alternatives, interactions, dose, pregnancy). Refocus the card on that
+     aspect instead of showing the same full card for every question. */
+  async function applyFocus(card, askedText, records, language) {
+    const R = context.retrieval;
+    if (!R || typeof R.intentFocus !== 'function' || !card || !Array.isArray(card.medicines)) return;
+    /* A condition or test question can name one section of the official page ("أعراض الربو",
+       "تشخيص السكري"): that section alone is the answer, so the page's other passages leave
+       the card. When no passage of it survives, the card keeps what it has. */
+    if (Array.isArray(card.documents) && card.documents.length && typeof R.intentSection === 'function') {
+      const wantedSection = R.intentSection(askedText);
+      if (wantedSection) {
+        const matching = card.documents.filter(doc => doc.section === wantedSection);
+        if (matching.length) {
+          card.documents = matching;
+          card.focus = card.focus || 'section';
+          const sectionLabel = message(`answer.sections.${wantedSection}`);
+          card.focusLabel = sectionLabel === `answer.sections.${wantedSection}` ? message('answer.docCardLabel') : sectionLabel;
+        }
+      }
+    }
+    const focus = R.intentFocus(askedText);
+    if (!focus) return;
+    card.focus = focus;
+    if (focus === 'uses' || focus === 'effects') {
+      /* One aspect of the medicine is the answer: its medical uses or its side effects,
+         from the app's own notes, with the FDA label's indications alongside uses. The
+         rest of the card (price, company, other notes) stays out of the reply. */
+      const key = focus;
+      card.focusLabel = message(focus === 'uses' ? 'answer.usesLabel' : 'answer.effectsLabel');
+      let any = false;
+      const monos = focus === 'uses' && typeof R.monographsFor === 'function' ? await R.monographsFor(records) : new Map();
+      card.medicines = card.medicines.map(med => {
+        const kept = med.notes && med.notes[key] ? { [key]: med.notes[key] } : null;
+        const monoUses = focus === 'uses'
+          ? (monos.get(med.id) || [])
+              .map(item => ({ title: (item.names || [])[0] || '', text: item.sections && item.sections.indications, source: item.source }))
+              .filter(block => block.text)
+          : [];
+        if (kept || monoUses.length) any = true;
+        return Object.assign({}, med, { notes: kept, interactions: [], dose: null, pregnancy: null, monoPregnancy: null, monoUses });
+      });
+      if (!any) card.focusEmpty = message(focus === 'uses' ? 'answer.noUses' : 'answer.noEffects');
+      return;
+    }
+    if (focus === 'alternatives') {
+      const rows = typeof R.alternativesFor === 'function' ? R.alternativesFor(records, { limit: 8, language }) : null;
+      card.focusLabel = message('answer.altCardLabel');
+      card.focusNote = message('answer.altNote');
+      if (rows && rows.length) card.medicines = rows;
+      else card.focusEmpty = message('answer.noAlternatives');
+      return;
+    }
+    if (focus === 'interactions') {
+      card.focusLabel = message('answer.interCardLabel');
+      let any = false;
+      card.medicines = card.medicines.map(med => {
+        if (med.interactions && med.interactions.length) any = true;
+        return Object.assign({}, med, { notes: null, dose: null, pregnancy: null, monoPregnancy: null });
+      });
+      if (!any) card.focusEmpty = message('answer.noInteractions');
+      return;
+    }
+    if (focus === 'dose' || focus === 'pregnancy') {
+      const monos = typeof R.monographsFor === 'function' ? await R.monographsFor(records) : new Map();
+      let any = false;
+      if (focus === 'dose') {
+        card.focusLabel = message('answer.doseLabel');
+        card.medicines = card.medicines.map(med => {
+          const dose = (monos.get(med.id) || [])
+            .map(item => ({ title: (item.names || [])[0] || '', text: item.sections && item.sections.dosage, source: item.source }))
+            .filter(block => block.text);
+          if (dose.length) any = true;
+          return Object.assign({}, med, { notes: null, interactions: [], dose });
+        });
+        if (!any) card.focusEmpty = message('answer.noDose');
+        return;
+      }
+      card.focusLabel = message('answer.pregLabel');
+      const preg = typeof R.pregnancyFor === 'function' ? await R.pregnancyFor(records) : new Map();
+      card.medicines = card.medicines.map(med => {
+        const entry = preg.get(med.id) || null;
+        const monoPregnancy = (monos.get(med.id) || [])
+          .map(item => ({ title: (item.names || [])[0] || '', text: item.sections && item.sections.pregnancy, source: item.source }))
+          .filter(block => block.text);
+        if (entry || monoPregnancy.length) any = true;
+        return Object.assign({}, med, { notes: null, interactions: [], pregnancy: entry, monoPregnancy });
+      });
+      if (!any) card.focusEmpty = message('answer.pregNoData');
+    }
+  }
+
   async function ask(rawQuestion, handlers, history) {
     if (!context) throw new Error('DawayaAIAssistant.configure() must run before ask()');
     const started = context.now();
@@ -573,9 +665,9 @@
     /* no model on this device or build: smart search answers with the card, never a guess */
     const highRiskAsk = context.safety.highRiskIntent(askedText);
     if (!modelUsable() || !context.runtime.available() || highRiskAsk) {
-      await applyFocus(card, askedText, retrieval.records, answerIn);
       mark('smartSearch');
       note('generate:skipped', highRiskAsk ? 'high-risk-intent' : 'no-model');
+      await applyFocus(card, askedText, retrieval.records, answerIn);
       return withDisclaimer({
         type: 'card',
         mode: 'smart-search',
@@ -762,7 +854,8 @@
     const fallback = wanted === 'en' ? 'ar' : 'en';
     const prompts = api.assets && api.assets.prompts ? api.assets.prompts : {};
     const template = prompts[wanted] ? prompts[wanted] : String(prompts[fallback] || '');
-    return fillPlaceholders(template, { CONTEXT: pack.contextText, QUESTION: pack.question, HISTORY: history || '' });
+    const audience = typeof global.DrugcopeiaAudience === 'function' ? String(global.DrugcopeiaAudience(wanted) || '') : '';
+    return (audience ? audience + '\n\n' : '') + fillPlaceholders(template, { CONTEXT: pack.contextText, QUESTION: pack.question, HISTORY: history || '' });
   }
 
   function fillPlaceholders(template, values) {
@@ -804,47 +897,6 @@
       loaded: Boolean(model && model.loaded),
       smartSearchOnly: !modelUsable()
     };
-  }
-
-  /* The no-model reply answers from the app's own data, and only the part asked for:
-     a uses or side-effects question shows that note of the card alone, and a condition
-     or test question that names a section ("أعراض الربو") shows that section of the
-     official page alone. When nothing of it is on the card, the card stays whole. */
-  async function applyFocus(card, askedText, records, language) {
-    const R = context.retrieval;
-    if (!R || !card) return;
-    if (Array.isArray(card.documents) && card.documents.length && typeof R.intentSection === 'function') {
-      const wantedSection = R.intentSection(askedText);
-      if (wantedSection) {
-        const matching = card.documents.filter(doc => doc.section === wantedSection);
-        if (matching.length) {
-          card.documents = matching;
-          card.focus = card.focus || 'section';
-          const sectionLabel = message(`answer.sections.${wantedSection}`);
-          card.focusLabel = sectionLabel === `answer.sections.${wantedSection}` ? message('answer.docCardLabel') : sectionLabel;
-        }
-      }
-    }
-    const focus = typeof R.intentFocus === 'function' ? R.intentFocus(askedText) : '';
-    if (!focus || !Array.isArray(card.medicines)) return;
-    card.focus = focus;
-    if (focus === 'uses' || focus === 'effects') {
-      const key = focus;
-      card.focusLabel = message(focus === 'uses' ? 'answer.usesLabel' : 'answer.effectsLabel');
-      let any = false;
-      const monos = focus === 'uses' && typeof R.monographsFor === 'function' ? await R.monographsFor(records) : new Map();
-      card.medicines = card.medicines.map(med => {
-        const kept = med.notes && med.notes[key] ? { [key]: med.notes[key] } : null;
-        const monoUses = focus === 'uses'
-          ? (monos.get(med.id) || [])
-              .map(item => ({ title: (item.names || [])[0] || '', text: item.sections && item.sections.indications, source: item.source }))
-              .filter(block => block.text)
-          : [];
-        if (kept || monoUses.length) any = true;
-        return Object.assign({}, med, { notes: kept, interactions: [], monoUses });
-      });
-      if (!any) card.focusEmpty = message(focus === 'uses' ? 'answer.noUses' : 'answer.noEffects');
-    }
   }
 
   const api = {
