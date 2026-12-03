@@ -99,7 +99,7 @@ jobs:
           APK=Source/android/app/build/outputs/apk/release/app-release.apk
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/lib(llamaserver|omp)\.so'
           echo 'APK bundles libllamaserver.so (llama.cpp b11985, built from pinned source in CI) and libomp.so: on-device assistant runtime included.' >> $GITHUB_STEP_SUMMARY
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Dawaya-android-apk
           path: Source/android/app/build/outputs/apk/release/*.apk
@@ -130,7 +130,7 @@ jobs:
           CGO_ENABLED: '0'
           LLAMA_WIN_ZIP: /tmp/llama-runtime/win.zip
         run: ./build-windows.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Dawaya-windows-exe
           path: Source/windows/dist/*.exe
@@ -143,7 +143,7 @@ jobs:
       - name: Build ad-hoc signed DMG
         working-directory: Source/macos
         run: ./build-macos.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Dawaya-macos-dmg
           path: Source/build/Dawaya-mac.dmg
@@ -207,7 +207,7 @@ jobs:
           APP_PATH=$(find build/DerivedData/Build/Products -name '*.app' -maxdepth 3 | head -1)
           echo "Built app: $APP_PATH" >> $GITHUB_STEP_SUMMARY
           ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" Dawaya-ios-unsigned.zip
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Dawaya-ios-simulator-unsigned
           path: Source/ios/App/Dawaya-ios-unsigned.zip
