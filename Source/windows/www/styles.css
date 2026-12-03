@@ -2425,3 +2425,7 @@ html[data-theme] body .app-drawer .drawer-kicker{margin-top:10px;font-size:.75re
 .search-btn,.load-more,.search-by select,.detail-tab{font-size:.75rem}
 @media(max-width:760px){.detail-tab,.disclaimer-strip a{font-size:.75rem}}
 html[dir="rtl"] .suggestions,html[dir="rtl"] .condition-suggestions,html[dir="rtl"] #labSuggestions{text-align:start}
+
+.feat-share{margin-top:10px;padding:10px 14px;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--white);color:var(--ink);font:inherit;cursor:pointer}
+.feat-share:focus-visible{outline:2px solid #1b5fc2;outline-offset:2px}
+.feat-share-state{margin-inline-start:10px;font-size:13px;color:var(--muted,#555)}
