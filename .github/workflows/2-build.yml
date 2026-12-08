@@ -265,5 +265,6 @@ jobs:
             exit 1
           fi
           gh release create "r${R}" release/* \
+            --target "${GITHUB_REF_NAME}" \
             --title "Drugcopeia r${R}" \
             --notes "Full app, all platforms, revision r${R}. Unsigned builds: the Windows exe and macOS dmg are not code-signed (expect SmartScreen/Gatekeeper warnings) and the iOS zip is unsigned. android.apk for Android, windows.exe for Windows, macos.dmg for macOS, ios-unsigned.zip is the unsigned iOS build (sign and install locally with Xcode), source-web.zip is the full source including the web/PWA version."
