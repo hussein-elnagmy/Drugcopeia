@@ -17,7 +17,7 @@
     "test": "node tests/ai/run-tests.js && node tests/dose-interaction.test.js && node tests/same-spec.test.js && python3 scripts/privacy-check.py"
   },
   "dependencies": {
-    "@capacitor/android": "8.5.3",
+    "@capacitor/android": "9.1.0",
     "@capacitor/core": "8.5.3",
     "@capacitor/ios": "8.5.3"
   },
